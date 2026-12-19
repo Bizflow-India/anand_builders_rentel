@@ -500,7 +500,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ currentPath, onNavigat
             totalRent: totalRentSum || r.total_rent || (r as any).totalRent || 0,
             paid: effectivePaidSum,
             pending: effectivePendingSum,
-            paymentMode: r.payment_mode || (r as any).paymentMode || 'Cash',
+            paymentMode: (r.payment_mode || (r as any).paymentMode) === 'Udhari' ? 'Outstanding' : (r.payment_mode || (r as any).paymentMode || 'Cash'),
             status: computedStatus,
             items: Array.isArray(r.items) ? r.items : [],
             currentCycleNumber: activeCycle?.cycleNumber || r.current_cycle_number || (r as any).currentCycleNumber || 1,

@@ -31,7 +31,7 @@ globalThis.Event = class Event {
   }
 };
 
-const { restoreBackupData } = await import('../src/lib/supabase.ts');
+const { restoreBackupData, toDbPaymentMode, insertRental } = await import('../src/lib/supabase.ts');
 const { getBillTemplateConfig, saveBillTemplateConfig } = await import('../src/utils/billTemplateUtils.ts');
 
 describe('📦 BACKUP UPLOAD & RESTORE RESILIENCE SUITE', () => {
@@ -266,5 +266,33 @@ describe('📦 BACKUP UPLOAD & RESTORE RESILIENCE SUITE', () => {
         message: 'Invalid backup file format',
       }
     );
+  });
+
+  test('6. Accepts zero-rupee (₹0) rental dispatch and maps Outstanding -> Udhari for database', async () => {
+    assert.strictEqual(toDbPaymentMode('Outstanding'), 'Udhari');
+    assert.strictEqual(toDbPaymentMode('बाकी'), 'Udhari');
+    assert.strictEqual(toDbPaymentMode('Udhari'), 'Udhari');
+    assert.strictEqual(toDbPaymentMode('Cash'), 'Cash');
+    assert.strictEqual(toDbPaymentMode('Account 1'), 'Account 1');
+    assert.strictEqual(toDbPaymentMode('Account 2'), 'Account 2');
+
+    localStorage.clear();
+    const record = await insertRental({
+      party_id: 'party-zero-test',
+      party_name: 'राजेंद्र आव्हाड',
+      plate_type: '24×3',
+      quantity: 100,
+      daily_rate: 1.5,
+      issue_date: '2026-12-19',
+      days: 40,
+      total_rent: 6000,
+      paid_amount: 0,
+      pending_amount: 6000,
+      payment_mode: 'Outstanding',
+    });
+
+    assert.strictEqual(record.paid_amount, 0);
+    assert.strictEqual(record.pending_amount, 6000);
+    assert.strictEqual(record.payment_status, 'pending');
   });
 });

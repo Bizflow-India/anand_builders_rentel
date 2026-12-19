@@ -52,7 +52,7 @@ interface RentalsTabProps {
   rentalCycles?: RentalCycle[];
   payments?: Payment[];
   returns?: ReturnLog[];
-  onAddRental: (newRental: Omit<Rental, 'id' | 'totalRent' | 'pending' | 'status'>) => void;
+  onAddRental: (newRental: Omit<Rental, 'id' | 'totalRent' | 'pending' | 'status'>) => void | Promise<void>;
   onUpdateRentalStatus?: (rentalId: string, status: 'active' | 'returned' | 'overdue') => void;
   onUpdateBillNumber?: (rentalId: string, newBillNumber: number | string) => void;
   onInitiateReturn?: (rental: Rental) => void;
@@ -123,6 +123,7 @@ export const RentalsTab: React.FC<RentalsTabProps> = ({
   const [amountPaid, setAmountPaid] = useState<string>('0');
   const [paymentMode, setPaymentMode] = useState<'Account 1' | 'Account 2' | 'Cash' | 'Outstanding'>('Outstanding');
   const [validationError, setValidationError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Calculations across all plate rows
   const calculatedTotalRent = plateRows.reduce((sum, r) => {
@@ -342,6 +343,7 @@ export const RentalsTab: React.FC<RentalsTabProps> = ({
     setAmountPaid('0');
     setPaymentMode('Outstanding');
     setValidationError('');
+    setIsSubmitting(false);
     setIsAddOpen(true);
   };
 
@@ -385,8 +387,9 @@ export const RentalsTab: React.FC<RentalsTabProps> = ({
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setValidationError('');
 
     if (!selectedPartyId || plateRows.length === 0) {
@@ -458,32 +461,53 @@ export const RentalsTab: React.FC<RentalsTabProps> = ({
             .map((r) => `${r.plateType} (${parseInt(String(r.quantity), 10) || 1})`)
             .join(', ');
 
-    const finalPaid = parseFloat(amountPaid) || 0;
+    const trimmedPaid = amountPaid.trim();
+    const parsedPaid = trimmedPaid === '' ? 0 : parseFloat(trimmedPaid);
+    if (isNaN(parsedPaid) || parsedPaid < 0) {
+      setValidationError(
+        isMarathi
+          ? 'जमा रक्कम ० किंवा त्यापेक्षा जास्त असणे आवश्यक आहे.'
+          : 'Advance amount paid must be 0 or greater.'
+      );
+      return;
+    }
+
+    const finalPaid = parsedPaid;
     const finalPaymentMode: 'Account 1' | 'Account 2' | 'Cash' | 'Outstanding' =
       finalPaid > 0
         ? (paymentMode === 'Outstanding' ? 'Cash' : paymentMode)
         : 'Outstanding';
 
-    onAddRental({
-      partyId: selectedPartyId,
-      partyName: party.name,
-      plateType: plateTypeSummary,
-      quantity: totalQuantity,
-      dailyRate: parseFloat(String(plateRows[0]?.dailyRate)) || 1.5,
-      issueDate,
-      days: parseInt(String(plateRows[0]?.days), 10) || 40,
-      paid: finalPaid,
-      paymentMode: finalPaymentMode,
-      items,
-    });
+    try {
+      setIsSubmitting(true);
+      await onAddRental({
+        partyId: selectedPartyId,
+        partyName: party.name,
+        plateType: plateTypeSummary,
+        quantity: totalQuantity,
+        dailyRate: parseFloat(String(plateRows[0]?.dailyRate)) || 1.5,
+        issueDate,
+        days: parseInt(String(plateRows[0]?.days), 10) || 40,
+        paid: finalPaid,
+        paymentMode: finalPaymentMode,
+        items,
+      });
 
-    // Reset filters so the newly dispatched rental is guaranteed to be visible
-    setSearchTerm('');
-    setStatusFilter('All');
-    setPartyFilter('All');
-    setPlateFilter('All');
+      // Reset filters so the newly dispatched rental is guaranteed to be visible
+      setSearchTerm('');
+      setStatusFilter('All');
+      setPartyFilter('All');
+      setPlateFilter('All');
 
-    setIsAddOpen(false);
+      setIsAddOpen(false);
+    } catch (err: any) {
+      setValidationError(
+        err?.message ||
+          (isMarathi ? 'भाडे वाटप जतन करण्यात त्रुटी आली.' : 'Failed to dispatch rental.')
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Open Renew Modal
@@ -1494,13 +1518,12 @@ export const RentalsTab: React.FC<RentalsTabProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5 text-left">
                     <label className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                      {isMarathi ? 'जमा रक्कम (₹) *' : 'Advance Amount Paid (₹) *'}
+                      {isMarathi ? 'जमा रक्कम (₹)' : 'Advance Amount Paid (₹)'}
                     </label>
                     <input
                       type="number"
                       min="0"
                       step="any"
-                      required
                       value={amountPaid}
                       placeholder="0"
                       onFocus={(e) => e.target.select()}
@@ -1568,7 +1591,8 @@ export const RentalsTab: React.FC<RentalsTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-primary hover:bg-primary-dark text-white font-bold rounded-xl text-sm shadow-md hover:shadow-orange-500/20 transition-all flex items-center gap-1.5"
+                  disabled={isSubmitting}
+                  className="px-6 py-2.5 bg-primary hover:bg-primary-dark text-white font-bold rounded-xl text-sm shadow-md hover:shadow-orange-500/20 transition-all flex items-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isMarathi ? 'साहित्य वाटप पूर्ण करा' : 'Dispatch Material'}</span>

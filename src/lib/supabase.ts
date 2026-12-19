@@ -20,6 +20,19 @@ export const STANDARD_PLATE_SIZES: PlateSizeType[] = [
   '6×3',
 ];
 
+/**
+ * Normalize UI payment mode ('Outstanding' / 'बाकी') to the database CHECK-allowed value ('Udhari').
+ */
+export function toDbPaymentMode(mode?: string | null): 'Account 1' | 'Account 2' | 'Cash' | 'Udhari' {
+  if (mode === 'Account 1' || mode === 'Account 2' || mode === 'Cash' || mode === 'Udhari') {
+    return mode;
+  }
+  if (mode === 'Outstanding' || mode === 'credit' || mode === 'बाकी') {
+    return 'Udhari';
+  }
+  return 'Cash';
+}
+
 // ------------------------------------------------------------------------------
 // DATABASE RECORD TYPES
 // ------------------------------------------------------------------------------
@@ -1693,7 +1706,7 @@ export async function insertRental(rental: {
       total_rent: newRecord.total_rent,
       paid_amount: newRecord.paid_amount,
       pending_amount: newRecord.pending_amount,
-      payment_mode: newRecord.payment_mode,
+      payment_mode: toDbPaymentMode(newRecord.payment_mode),
       payment_status: newRecord.payment_status,
       status: newRecord.status,
       notes: newRecord.notes,
@@ -1722,6 +1735,18 @@ export async function insertRental(rental: {
         .single();
       data = retryRes.data;
       error = retryRes.error;
+    }
+
+    // Fallback if remote DB constraint expects 'Outstanding' instead of 'Udhari'
+    if (error && error.message.includes('rentals_payment_mode_check') && insertPayload.payment_mode === 'Udhari') {
+      insertPayload.payment_mode = 'Outstanding';
+      const retryModeRes = await supabase
+        .from('rentals')
+        .insert([insertPayload])
+        .select()
+        .single();
+      data = retryModeRes.data;
+      error = retryModeRes.error;
     }
 
     if (error) {
@@ -2105,7 +2130,7 @@ export async function insertPayment(payment: {
           rental_id: newRecord.rental_id,
           amount: newRecord.amount,
           payment_date: newRecord.payment_date,
-          payment_mode: newRecord.payment_mode,
+          payment_mode: toDbPaymentMode(newRecord.payment_mode),
           reference: newRecord.reference,
           notes: newRecord.notes,
           status: newRecord.status,
@@ -2928,9 +2953,7 @@ export async function restoreBackupData(backupData: any): Promise<{ success: boo
     const totalRent = Number(r.total_rent !== undefined ? r.total_rent : (r.totalRent !== undefined ? r.totalRent : quantity * dailyRate * days));
     const paidAmount = Number(r.paid_amount !== undefined ? r.paid_amount : (r.paid !== undefined ? r.paid : 0));
     const pendingAmount = Number(r.pending_amount !== undefined ? r.pending_amount : (r.pending !== undefined ? r.pending : Math.max(0, totalRent - paidAmount)));
-    const paymentMode = ['Account 1', 'Account 2', 'Cash', 'Udhari'].includes(r.payment_mode || r.paymentMode)
-      ? (r.payment_mode || r.paymentMode)
-      : (r.payment_mode === 'Outstanding' || r.paymentMode === 'Outstanding' ? 'Udhari' : 'Cash');
+    const paymentMode = toDbPaymentMode(r.payment_mode || r.paymentMode);
     const paymentStatus = ['pending', 'partial', 'paid'].includes(r.payment_status || r.paymentStatus)
       ? (r.payment_status || r.paymentStatus)
       : (pendingAmount <= 0 ? 'paid' : (paidAmount > 0 ? 'partial' : 'pending'));
@@ -3069,9 +3092,7 @@ export async function restoreBackupData(backupData: any): Promise<{ success: boo
         mappedPartyId = parties[0]?.id || toUuid('synth-party');
       }
     }
-    const paymentMode = ['Account 1', 'Account 2', 'Cash', 'Udhari'].includes(p.payment_mode || p.paymentMode)
-      ? (p.payment_mode || p.paymentMode)
-      : (p.payment_mode === 'Outstanding' || p.paymentMode === 'Outstanding' ? 'Udhari' : 'Cash');
+    const paymentMode = toDbPaymentMode(p.payment_mode || p.paymentMode);
     return {
       id: toUuid(p.id),
       party_id: mappedPartyId,
